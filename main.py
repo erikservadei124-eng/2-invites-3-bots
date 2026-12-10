@@ -37,9 +37,7 @@ DATA_FILE = "invites.json"
 
 # --- ANTI-ALT CONFIG ---
 ALT_KICK_ENABLED = True
-MIN_ACCOUNT_AGE_DAYS = 7                          # Kicka account creati da meno di X giorni
-SAME_INVITER_WINDOW_SECONDS = 300                   # Finestra in secondi (es. 300s = 5 min)
-MAX_SAME_INVITER_IN_WINDOW = 2                    # Se lo stesso inviter porta più di X utenti nella finestra, kicka i successivi
+MIN_ACCOUNT_AGE_DAYS = 14                         # Kicka account creati da meno di 14 giorni (2 settimane)
 # ----------------------
 
 app = Flask("")
@@ -140,7 +138,6 @@ purchased_bots = data["purchased_bots"]
 ticket_owners = data["ticket_owners"]
 shop_items = data["shop_items"]
 giveaways = data["giveaways"]
-recent_joins_by_inviter = {}
 scheduled_giveaway_tasks = set()
 
 
@@ -157,7 +154,7 @@ def parse_duration(raw: str) -> int | None:
     return val * multipliers[unit]
 
 
-def get_alt_reason(member: discord.Member, inviter: discord.User | discord.Member | None) -> str | None:
+def get_alt_reason(member: discord.Member) -> str | None:
     if not ALT_KICK_ENABLED:
         return None
 
@@ -165,16 +162,6 @@ def get_alt_reason(member: discord.Member, inviter: discord.User | discord.Membe
     age_days = (now_dt - member.created_at).total_seconds() / 86400
     if age_days < MIN_ACCOUNT_AGE_DAYS:
         return f"NEW ACCOUNT ({age_days:.1f}D < {MIN_ACCOUNT_AGE_DAYS}D)"
-
-    if inviter is not None:
-        now_ts = time.time()
-        timestamps = recent_joins_by_inviter.get(inviter.id, [])
-        timestamps = [t for t in timestamps if now_ts - t <= SAME_INVITER_WINDOW_SECONDS]
-        timestamps.append(now_ts)
-        recent_joins_by_inviter[inviter.id] = timestamps
-
-        if len(timestamps) > MAX_SAME_INVITER_IN_WINDOW:
-            return f"RAPID INVITES BY SAME INVITER ({len(timestamps)} IN {SAME_INVITER_WINDOW_SECONDS}S)"
 
     return None
 
@@ -985,7 +972,7 @@ async def on_member_join(member):
 
     invites_cache[guild.id] = invites_after
 
-    alt_reason = get_alt_reason(member, inviter)
+    alt_reason = get_alt_reason(member)
     if alt_reason:
         canale_log = guild.get_channel(CANALE_LOG_ID)
         inviter_display = inviter.mention if inviter else "UNKNOWN"
