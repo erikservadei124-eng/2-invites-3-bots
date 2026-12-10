@@ -8,7 +8,7 @@ from discord.ext import commands
 from flask import Flask
 
 # --- CONFIGURAZIONE ---
-TOKEN = os.getenv("TOKEN", "INSERISCI_QUI_IL_TUO_TOKEN")
+TOKEN = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or "INSERISCI_QUI_IL_TUO_TOKEN"
 RUOLO_JOIN_ID = 1556819813752504390       # Ruolo dato in automatico all'ingresso
 RUOLO_PREMIO_ID = 123456789012345678        # Ruolo base (es. 2 inviti)
 RUOLO_5_INVITI_ID = 1558878359424073729     # Ruolo a 5 inviti validi
@@ -103,7 +103,7 @@ invited_by_map = data["invited_by_map"]
 redeemed_bots = data["redeemed_bots"]
 purchased_bots = data["purchased_bots"]
 ticket_owners = data["ticket_owners"]
-recent_joins_by_inviter = {}  # {inviter_id: [timestamp1, timestamp2, ...]}
+recent_joins_by_inviter = {}
 
 
 def get_alt_reason(member: discord.Member, inviter: discord.User | discord.Member | None) -> str | None:
