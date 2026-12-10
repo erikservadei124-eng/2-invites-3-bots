@@ -12,21 +12,25 @@ from flask import Flask
 
 # --- CONFIGURAZIONE ---
 TOKEN = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or "INSERISCI_QUI_IL_TUO_TOKEN"
-RUOLO_JOIN_ID = 1556819813752504390               # Ruolo dato in automatico all'ingresso
-RUOLO_PREMIO_ID = 123456789012345678                # Ruolo base (es. 2 inviti)
-RUOLO_5_INVITI_ID = 1558878359424073729             # Ruolo a 5 inviti validi
-RUOLO_20_INVITI_ID = 1558878465007292466            # Ruolo a 20 inviti validi
-RUOLO_50_INVITI_ID = 1558878781421129778            # Ruolo a 50 inviti validi
+RUOLO_JOIN_ID = 1575567518863728793               # Ruolo dato in automatico all'ingresso
+RUOLO_PREMIO_ID = 123456789012345678                # Ruolo base (es. 2 inviti, opzionale)
+RUOLO_5_INVITI_ID = 1580697841767161916             # Ruolo a 5 inviti validi
+RUOLO_20_INVITI_ID = 1580697870070325278            # Ruolo a 20 inviti validi
+RUOLO_50_INVITI_ID = 1580697896280653905            # Ruolo a 50 inviti validi
 RUOLO_GIVEAWAY_WINNER_ID = 1580584601527525406      # Ruolo dato al vincitore del giveaway
 
-CANALE_LOG_ID = 1556835753898549258               # ID del canale log degli inviti e alt kick
-CANALE_CMD_ID = 1580351910593175563               # ID del canale dove usare !invites
+CANALE_LOG_ID = 1580693528366026773               # ID del canale log degli inviti, entrate e alt kick
+CANALE_CMD_ID = 1580693031449919528               # ID del canale dove usare !invites
 
-CATEGORIA_SUPPORT_ID = 1580583721193443399          # Categoria ticket SUPPORT
-CATEGORIA_REDEEM_ID = 1580583799404630147           # Categoria ticket REDEEM BOTS
-CATEGORIA_SHOP_ID = 1580590111320576001             # Categoria ticket SHOP
+CATEGORIA_REDEEM_ID = 1580694891909091419           # Categoria ticket REDEEM BOTS
+CATEGORIA_SUPPORT_ID = 1580694946782912693          # Categoria ticket SUPPORT
+CATEGORIA_SHOP_ID = 1580695003540226048             # Categoria ticket PURCHASE (SHOP)
 
-RUOLO_STAFF_ID = 1580582007933763645                # ID staff taggato quando viene aperto un ticket
+RUOLO_STAFF_ID = 1575567840591741029                # Ruolo staff taggato quando viene aperto un ticket
+
+CANALE_REACTION_ROLE_ID = 1579454332716458056     # Canale dove reagire con ❌
+RUOLO_REACTION_X_ID = 1579479165361459261         # Ruolo dato all'autore del messaggio se reagisci con ❌
+
 INVITI_RICHIESTI = 2
 BOT_PER_RICHIESTA = 3
 DATA_FILE = "invites.json"
@@ -123,6 +127,7 @@ intents = discord.Intents.default()
 intents.members = True
 intents.invites = True
 intents.message_content = True
+intents.reactions = True
 
 bot = commands.Bot(command_prefix="!", case_insensitive=True, intents=intents)
 
@@ -765,7 +770,7 @@ class ShopSelect(discord.ui.Select):
         await create_user_ticket(
             interaction=interaction,
             prefix="shop",
-            title="SHOP PURCHASE",
+            title="PURCHASE",
             extra_lines=[
                 f"👤 USER: {interaction.user.mention}",
                 f"🤖 ITEM: **{item['name'].upper()}**",
@@ -914,6 +919,50 @@ async def on_invite_delete(invite):
 
 
 @bot.event
+async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
+    if payload.channel_id != CANALE_REACTION_ROLE_ID:
+        return
+    if payload.guild_id is None:
+        return
+    if str(payload.emoji) != "❌":
+        return
+
+    guild = bot.get_guild(payload.guild_id)
+    if not guild:
+        return
+
+    reactor = guild.get_member(payload.user_id)
+    if not reactor or reactor.bot:
+        return
+
+    if not (reactor.guild_permissions.administrator or reactor.guild_permissions.manage_roles):
+        return
+
+    channel = guild.get_channel(payload.channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        return
+
+    try:
+        message = await channel.fetch_message(payload.message_id)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        return
+
+    if message.author.bot:
+        return
+
+    target_member = guild.get_member(message.author.id)
+    if not target_member:
+        return
+
+    role = guild.get_role(RUOLO_REACTION_X_ID)
+    if role and role not in target_member.roles:
+        try:
+            await target_member.add_roles(role)
+        except discord.Forbidden:
+            pass
+
+
+@bot.event
 async def on_member_join(member):
     if member.bot:
         return
@@ -962,25 +1011,34 @@ async def on_member_join(member):
 
     await apply_join_role(member)
 
+    canale_log = guild.get_channel(CANALE_LOG_ID)
+
     if not inviter or inviter.id == member.id:
+        if canale_log:
+            embed = discord.Embed(
+                description=(
+                    f"### 📥 • MEMBER JOINED\n\n"
+                    f"👤 MEMBER: {member.mention} (`{member.name}`)\n"
+                    f"📨 INVITED BY: `UNKNOWN`"
+                ),
+                color=0x2B2D31,
+            )
+            await canale_log.send(embed=embed)
         return
 
-    if member.id in invited_by_map:
-        return
+    if member.id not in invited_by_map:
+        invited_by_map[member.id] = inviter.id
+        user_invites[inviter.id] = user_invites.get(inviter.id, 0) + 1
+        save_data()
 
-    invited_by_map[member.id] = inviter.id
-    user_invites[inviter.id] = user_invites.get(inviter.id, 0) + 1
-    valid_count = user_invites[inviter.id]
-    save_data()
-
+    valid_count = user_invites.get(inviter.id, 0)
     await sync_roles(guild, inviter.id, valid_count)
 
-    canale_log = guild.get_channel(CANALE_LOG_ID)
     if canale_log:
         embed = discord.Embed(
             description=(
                 f"### 📥 • MEMBER JOINED\n\n"
-                f"👤 MEMBER: `{member.name}`\n"
+                f"👤 MEMBER: {member.mention} (`{member.name}`)\n"
                 f"📨 INVITED BY: {inviter.mention}\n"
                 f"✅ VALID INVITES: **{valid_count}**"
             ),
