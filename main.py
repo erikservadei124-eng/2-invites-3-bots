@@ -1,6 +1,9 @@
+import asyncio
 from datetime import datetime, timezone
 import json
 import os
+import random
+import re
 import threading
 import time
 import discord
@@ -9,30 +12,31 @@ from flask import Flask
 
 # --- CONFIGURAZIONE ---
 TOKEN = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN") or "INSERISCI_QUI_IL_TUO_TOKEN"
-RUOLO_JOIN_ID = 1556819813752504390       # Ruolo dato in automatico all'ingresso
-RUOLO_PREMIO_ID = 123456789012345678        # Ruolo base (es. 2 inviti)
-RUOLO_5_INVITI_ID = 1558878359424073729     # Ruolo a 5 inviti validi
-RUOLO_20_INVITI_ID = 1558878465007292466    # Ruolo a 20 inviti validi
-RUOLO_50_INVITI_ID = 1558878781421129778    # Ruolo a 50 inviti validi
+RUOLO_JOIN_ID = 1556819813752504390               # Ruolo dato in automatico all'ingresso
+RUOLO_PREMIO_ID = 123456789012345678                # Ruolo base (es. 2 inviti)
+RUOLO_5_INVITI_ID = 1558878359424073729             # Ruolo a 5 inviti validi
+RUOLO_20_INVITI_ID = 1558878465007292466            # Ruolo a 20 inviti validi
+RUOLO_50_INVITI_ID = 1558878781421129778            # Ruolo a 50 inviti validi
+RUOLO_GIVEAWAY_WINNER_ID = 1580584601527525406      # Ruolo dato al vincitore del giveaway
 
-CANALE_LOG_ID = 1556835753898549258       # ID del canale log degli inviti e alt kick
-CANALE_CMD_ID = 1580351910593175563       # ID del canale dove usare !invites
+CANALE_LOG_ID = 1556835753898549258               # ID del canale log degli inviti e alt kick
+CANALE_CMD_ID = 1580351910593175563               # ID del canale dove usare !invites
 
-CATEGORIA_SUPPORT_ID = 1580583721193443399  # Categoria ticket SUPPORT
-CATEGORIA_REDEEM_ID = 1580583799404630147   # Categoria ticket REDEEM BOTS
-CATEGORIA_SHOP_ID = None                    # Categoria opzionale per ticket SHOP
+CATEGORIA_SUPPORT_ID = 1580583721193443399          # Categoria ticket SUPPORT
+CATEGORIA_REDEEM_ID = 1580583799404630147           # Categoria ticket REDEEM BOTS
+CATEGORIA_SHOP_ID = None                            # Categoria opzionale per ticket SHOP
 
-RUOLO_STAFF_ID = 123456789012345678         # ID del ruolo staff per i ticket
-TAG_TICKET_ID = 1580582007933763645       # ID taggato quando viene aperto un ticket
+RUOLO_STAFF_ID = 123456789012345678                 # ID del ruolo staff per i ticket
+TAG_TICKET_ID = 1580582007933763645               # ID taggato quando viene aperto un ticket
 INVITI_RICHIESTI = 2
 BOT_PER_RICHIESTA = 3
 DATA_FILE = "invites.json"
 
 # --- ANTI-ALT CONFIG ---
 ALT_KICK_ENABLED = True
-MIN_ACCOUNT_AGE_DAYS = 7                  # Kicka account creati da meno di X giorni
-SAME_INVITER_WINDOW_SECONDS = 300           # Finestra in secondi (es. 300s = 5 min)
-MAX_SAME_INVITER_IN_WINDOW = 2            # Se lo stesso inviter porta più di X utenti nella finestra, kicka i successivi
+MIN_ACCOUNT_AGE_DAYS = 7                          # Kicka account creati da meno di X giorni
+SAME_INVITER_WINDOW_SECONDS = 300                   # Finestra in secondi (es. 300s = 5 min)
+MAX_SAME_INVITER_IN_WINDOW = 2                    # Se lo stesso inviter porta più di X utenti nella finestra, kicka i successivi
 # ----------------------
 
 app = Flask("")
@@ -53,21 +57,26 @@ def keep_alive():
 
 
 def load_data():
+    default_payload = {
+        "user_invites": {},
+        "invited_by_map": {},
+        "redeemed_bots": {},
+        "purchased_bots": {},
+        "ticket_owners": {},
+        "shop_items": [],
+        "giveaways": {},
+    }
     if not os.path.exists(DATA_FILE):
-        return {
-            "user_invites": {},
-            "invited_by_map": {},
-            "redeemed_bots": {},
-            "purchased_bots": {},
-            "ticket_owners": {},
-            "shop_items": [],
-        }
+        return default_payload
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             raw = json.load(f)
         saved_shop = raw.get("shop_items")
         if not isinstance(saved_shop, list):
             saved_shop = []
+        saved_giveaways = raw.get("giveaways")
+        if not isinstance(saved_giveaways, dict):
+            saved_giveaways = {}
         return {
             "user_invites": {int(k): int(v) for k, v in raw.get("user_invites", {}).items()},
             "invited_by_map": {int(k): int(v) for k, v in raw.get("invited_by_map", {}).items()},
@@ -75,16 +84,10 @@ def load_data():
             "purchased_bots": {int(k): int(v) for k, v in raw.get("purchased_bots", {}).items()},
             "ticket_owners": {int(k): int(v) for k, v in raw.get("ticket_owners", {}).items()},
             "shop_items": saved_shop,
+            "giveaways": saved_giveaways,
         }
     except (json.JSONDecodeError, OSError, ValueError):
-        return {
-            "user_invites": {},
-            "invited_by_map": {},
-            "redeemed_bots": {},
-            "purchased_bots": {},
-            "ticket_owners": {},
-            "shop_items": [],
-        }
+        return default_payload
 
 
 def save_data():
@@ -95,6 +98,7 @@ def save_data():
         "purchased_bots": {str(k): v for k, v in purchased_bots.items()},
         "ticket_owners": {str(k): v for k, v in ticket_owners.items()},
         "shop_items": shop_items,
+        "giveaways": giveaways,
     }
     with file_lock:
         with open(DATA_FILE, "w", encoding="utf-8") as f:
@@ -116,7 +120,22 @@ redeemed_bots = data["redeemed_bots"]
 purchased_bots = data["purchased_bots"]
 ticket_owners = data["ticket_owners"]
 shop_items = data["shop_items"]
+giveaways = data["giveaways"]
 recent_joins_by_inviter = {}
+scheduled_giveaway_tasks = set()
+
+
+def parse_duration(raw: str) -> int | None:
+    cleaned = raw.strip().lower()
+    match = re.fullmatch(r"(\d+)\s*([smhd]?)", cleaned)
+    if not match:
+        return None
+    val = int(match.group(1))
+    unit = match.group(2) or "m"
+    if val <= 0:
+        return None
+    multipliers = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    return val * multipliers[unit]
 
 
 def get_alt_reason(member: discord.Member, inviter: discord.User | discord.Member | None) -> str | None:
@@ -182,6 +201,37 @@ def build_shop_embed() -> discord.Embed:
             f"### • SHOP\n\n"
             f"{items_text}"
             f"{footer_text}"
+        ),
+        color=0x2B2D31,
+    )
+
+
+def build_giveaway_embed(gw: dict, ended: bool = False, winner_mentions: list[str] | None = None) -> discord.Embed:
+    prize = gw["prize"].upper()
+    winners_count = int(gw["winners"])
+    end_ts = int(gw["end_ts"])
+    entries_count = len(gw.get("entries", []))
+
+    if not ended:
+        return discord.Embed(
+            description=(
+                f"### • GIVEAWAY\n\n"
+                f"PRIZE: **{prize}**\n"
+                f"WINNERS: **{winners_count}**\n"
+                f"ENTRIES: **{entries_count}**\n"
+                f"ENDS: <t:{end_ts}:R> (<t:{end_ts}:f>)\n\n"
+                f"CLICK THE BUTTON BELOW TO ENTER"
+            ),
+            color=0x2B2D31,
+        )
+
+    winners_str = ", ".join(winner_mentions) if winner_mentions else "NO VALID ENTRIES"
+    return discord.Embed(
+        description=(
+            f"### • GIVEAWAY ENDED\n\n"
+            f"PRIZE: **{prize}**\n"
+            f"WINNERS: {winners_str}\n"
+            f"TOTAL ENTRIES: **{entries_count}**"
         ),
         color=0x2B2D31,
     )
@@ -295,6 +345,225 @@ async def create_user_ticket(
         f"TICKET CREATED: {ticket_channel.mention}",
         ephemeral=True,
     )
+
+
+# --- SISTEMA GIVEAWAY ---
+
+async def finish_giveaway(msg_id_str: str):
+    gw = giveaways.get(msg_id_str)
+    if not gw or gw.get("ended"):
+        return
+
+    gw["ended"] = True
+    save_data()
+
+    guild = bot.get_guild(int(gw["guild_id"]))
+    if not guild:
+        return
+
+    channel = guild.get_channel(int(gw["channel_id"]))
+    if not isinstance(channel, discord.TextChannel):
+        return
+
+    valid_members = []
+    for uid in gw.get("entries", []):
+        m = guild.get_member(int(uid))
+        if m and not m.bot:
+            valid_members.append(m)
+
+    winners_count = min(int(gw["winners"]), len(valid_members))
+    winners = random.sample(valid_members, winners_count) if winners_count > 0 else []
+
+    winner_role = guild.get_role(RUOLO_GIVEAWAY_WINNER_ID)
+    for w in winners:
+        if winner_role and winner_role not in w.roles:
+            try:
+                await w.add_roles(winner_role)
+            except discord.Forbidden:
+                pass
+
+    winner_mentions = [w.mention for w in winners]
+
+    try:
+        msg = await channel.fetch_message(int(msg_id_str))
+        await msg.edit(
+            embed=build_giveaway_embed(gw, ended=True, winner_mentions=winner_mentions),
+            view=GiveawayEndedView(),
+        )
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        pass
+
+    if winners:
+        await channel.send(
+            f"CONGRATULATIONS {', '.join(winner_mentions)}! YOU WON **{gw['prize'].upper()}**!",
+            allowed_mentions=discord.AllowedMentions(users=True),
+        )
+    else:
+        await channel.send(f"GIVEAWAY FOR **{gw['prize'].upper()}** ENDED WITH NO VALID ENTRIES.")
+
+
+async def giveaway_timer(msg_id_str: str):
+    if msg_id_str in scheduled_giveaway_tasks:
+        return
+    scheduled_giveaway_tasks.add(msg_id_str)
+    try:
+        gw = giveaways.get(msg_id_str)
+        if not gw or gw.get("ended"):
+            return
+        remaining = int(gw["end_ts"]) - int(time.time())
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        await finish_giveaway(msg_id_str)
+    finally:
+        scheduled_giveaway_tasks.discard(msg_id_str)
+
+
+class GiveawayJoinView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="ENTER GIVEAWAY",
+        style=discord.ButtonStyle.secondary,
+        custom_id="giveaway_enter_btn",
+    )
+    async def enter_giveaway(self, interaction: discord.Interaction, button: discord.ui.Button):
+        msg_id_str = str(interaction.message.id)
+        gw = giveaways.get(msg_id_str)
+        if not gw or gw.get("ended"):
+            await interaction.response.send_message("THIS GIVEAWAY HAS ALREADY ENDED.", ephemeral=True)
+            return
+
+        entries = gw.setdefault("entries", [])
+        uid = interaction.user.id
+        if uid in entries:
+            entries.remove(uid)
+            save_data()
+            await interaction.message.edit(embed=build_giveaway_embed(gw, ended=False), view=self)
+            await interaction.response.send_message("YOU LEFT THE GIVEAWAY.", ephemeral=True)
+            return
+
+        entries.append(uid)
+        save_data()
+        await interaction.message.edit(embed=build_giveaway_embed(gw, ended=False), view=self)
+        await interaction.response.send_message("YOU ENTERED THE GIVEAWAY!", ephemeral=True)
+
+
+class GiveawayEndedView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="GIVEAWAY ENDED",
+        style=discord.ButtonStyle.secondary,
+        disabled=True,
+        custom_id="giveaway_ended_btn",
+    )
+    async def ended_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        pass
+
+
+class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
+    prize_input = discord.ui.TextInput(
+        label="PRIZE",
+        placeholder="EX: 3 BOTS",
+        required=True,
+        max_length=100,
+    )
+    duration_input = discord.ui.TextInput(
+        label="DURATION (30S, 10M, 2H, 1D)",
+        placeholder="EX: 1H",
+        required=True,
+        max_length=15,
+    )
+    winners_input = discord.ui.TextInput(
+        label="NUMBER OF WINNERS",
+        placeholder="EX: 1",
+        default="1",
+        required=True,
+        max_length=3,
+    )
+    channel_input = discord.ui.TextInput(
+        label="CHANNEL ID (LEAVE EMPTY FOR CURRENT)",
+        placeholder="OPTIONAL CHANNEL ID",
+        required=False,
+        max_length=25,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        seconds = parse_duration(str(self.duration_input.value))
+        if seconds is None:
+            await interaction.response.send_message(
+                "INVALID DURATION. USE FORMAT LIKE `30S`, `10M`, `2H`, `1D`.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            winners_count = int(str(self.winners_input.value).strip())
+            if winners_count < 1 or winners_count > 50:
+                raise ValueError
+        except ValueError:
+            await interaction.response.send_message(
+                "WINNERS MUST BE A NUMBER BETWEEN 1 AND 50.",
+                ephemeral=True,
+            )
+            return
+
+        target_channel = interaction.channel
+        raw_ch = str(self.channel_input.value).strip()
+        if raw_ch:
+            if not raw_ch.isdigit():
+                await interaction.response.send_message("INVALID CHANNEL ID.", ephemeral=True)
+                return
+            ch = interaction.guild.get_channel(int(raw_ch))
+            if not isinstance(ch, discord.TextChannel):
+                await interaction.response.send_message("TEXT CHANNEL NOT FOUND.", ephemeral=True)
+                return
+            target_channel = ch
+
+        end_ts = int(time.time()) + seconds
+        gw_data = {
+            "guild_id": interaction.guild.id,
+            "channel_id": target_channel.id,
+            "prize": str(self.prize_input.value).strip().upper(),
+            "winners": winners_count,
+            "end_ts": end_ts,
+            "entries": [],
+            "ended": False,
+        }
+
+        msg = await target_channel.send(
+            embed=build_giveaway_embed(gw_data, ended=False),
+            view=GiveawayJoinView(),
+        )
+
+        msg_id_str = str(msg.id)
+        giveaways[msg_id_str] = gw_data
+        save_data()
+        asyncio.create_task(giveaway_timer(msg_id_str))
+
+        await interaction.response.send_message(
+            f"GIVEAWAY STARTED IN {target_channel.mention}!",
+            ephemeral=True,
+        )
+
+
+class GiveawaySetupView(discord.ui.View):
+    def __init__(self, author_id: int):
+        super().__init__(timeout=300)
+        self.author_id = author_id
+
+    @discord.ui.button(
+        label="CONFIGURE & START",
+        style=discord.ButtonStyle.success,
+        custom_id="open_giveaway_modal_btn",
+    )
+    async def open_modal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.author_id and not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("ONLY ADMINS CAN CONFIGURE THIS.", ephemeral=True)
+            return
+        await interaction.response.send_modal(GiveawayConfigModal())
 
 
 # --- MENU A TENDINA UTENTE PER !INVITES ---
@@ -476,6 +745,13 @@ async def on_ready():
     bot.add_view(TicketPanelView())
     bot.add_view(CloseTicketView())
     bot.add_view(ShopPanelView())
+    bot.add_view(GiveawayJoinView())
+    bot.add_view(GiveawayEndedView())
+
+    for msg_id_str, gw in list(giveaways.items()):
+        if not gw.get("ended"):
+            asyncio.create_task(giveaway_timer(msg_id_str))
+
     print(f"BOT CONNESSO COME {bot.user.name}")
     await bot.change_presence(activity=discord.Game(name="2 INVITES = 3 BOTS!"))
     for guild in bot.guilds:
@@ -616,6 +892,62 @@ async def on_command_error(ctx, error):
 
 
 # --- COMANDI ---
+
+@bot.command(name="giveaway")
+@commands.has_permissions(administrator=True)
+async def giveaway_panel(ctx):
+    embed = discord.Embed(
+        description=(
+            "### • GIVEAWAY SETUP\n\n"
+            "CLICK THE BUTTON BELOW TO CONFIGURE AND START A NEW GIVEAWAY"
+        ),
+        color=0x2B2D31,
+    )
+    await ctx.send(embed=embed, view=GiveawaySetupView(ctx.author.id))
+
+
+@bot.command(name="gend")
+@commands.has_permissions(administrator=True)
+async def giveaway_end_now(ctx, message_id: int):
+    msg_id_str = str(message_id)
+    if msg_id_str not in giveaways:
+        await ctx.send("GIVEAWAY NOT FOUND.")
+        return
+    await finish_giveaway(msg_id_str)
+    await ctx.send("GIVEAWAY ENDED.")
+
+
+@bot.command(name="greroll")
+@commands.has_permissions(administrator=True)
+async def giveaway_reroll(ctx, message_id: int):
+    msg_id_str = str(message_id)
+    gw = giveaways.get(msg_id_str)
+    if not gw or not gw.get("ended"):
+        await ctx.send("ENDED GIVEAWAY NOT FOUND.")
+        return
+
+    valid_members = [
+        ctx.guild.get_member(int(uid))
+        for uid in gw.get("entries", [])
+        if ctx.guild.get_member(int(uid)) and not ctx.guild.get_member(int(uid)).bot
+    ]
+    if not valid_members:
+        await ctx.send("NO VALID ENTRIES TO REROLL.")
+        return
+
+    winner = random.choice(valid_members)
+    winner_role = ctx.guild.get_role(RUOLO_GIVEAWAY_WINNER_ID)
+    if winner_role and winner_role not in winner.roles:
+        try:
+            await winner.add_roles(winner_role)
+        except discord.Forbidden:
+            pass
+
+    await ctx.send(
+        f"NEW WINNER FOR **{gw['prize'].upper()}**: {winner.mention}!",
+        allowed_mentions=discord.AllowedMentions(users=True),
+    )
+
 
 @bot.command(name="ticket")
 @commands.has_permissions(administrator=True)
