@@ -17,31 +17,16 @@ RUOLO_50_INVITI_ID = 1558878781421129778    # Ruolo a 50 inviti validi
 
 CANALE_LOG_ID = 1556835753898549258       # ID del canale log degli inviti e alt kick
 CANALE_CMD_ID = 1580351910593175563       # ID del canale dove usare !invites
-CATEGORIA_TICKET_ID = None                  # Opzionale: ID categoria ticket
+
+CATEGORIA_SUPPORT_ID = 1580583721193443399  # Categoria ticket SUPPORT
+CATEGORIA_REDEEM_ID = 1580583799404630147   # Categoria ticket REDEEM BOTS
+CATEGORIA_SHOP_ID = None                    # Categoria opzionale per ticket SHOP
+
 RUOLO_STAFF_ID = 123456789012345678         # ID del ruolo staff per i ticket
 TAG_TICKET_ID = 1580582007933763645       # ID taggato quando viene aperto un ticket
 INVITI_RICHIESTI = 2
 BOT_PER_RICHIESTA = 3
 DATA_FILE = "invites.json"
-
-# --- CONFIGURAZIONE SHOP (PUOI MODIFICARE QUI O CON !ADDSHOP) ---
-DEFAULT_SHOP_ITEMS = [
-    {
-        "name": "3 BOTS",
-        "price": "1.00 EUR",
-        "description": "3 CUSTOM BOTS PACKAGE",
-    },
-    {
-        "name": "10 BOTS",
-        "price": "3.00 EUR",
-        "description": "10 CUSTOM BOTS PACKAGE",
-    },
-    {
-        "name": "25 BOTS",
-        "price": "6.00 EUR",
-        "description": "25 CUSTOM BOTS PACKAGE",
-    },
-]
 
 # --- ANTI-ALT CONFIG ---
 ALT_KICK_ENABLED = True
@@ -75,14 +60,14 @@ def load_data():
             "redeemed_bots": {},
             "purchased_bots": {},
             "ticket_owners": {},
-            "shop_items": list(DEFAULT_SHOP_ITEMS),
+            "shop_items": [],
         }
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             raw = json.load(f)
         saved_shop = raw.get("shop_items")
-        if not isinstance(saved_shop, list) or not saved_shop:
-            saved_shop = list(DEFAULT_SHOP_ITEMS)
+        if not isinstance(saved_shop, list):
+            saved_shop = []
         return {
             "user_invites": {int(k): int(v) for k, v in raw.get("user_invites", {}).items()},
             "invited_by_map": {int(k): int(v) for k, v in raw.get("invited_by_map", {}).items()},
@@ -98,7 +83,7 @@ def load_data():
             "redeemed_bots": {},
             "purchased_bots": {},
             "ticket_owners": {},
-            "shop_items": list(DEFAULT_SHOP_ITEMS),
+            "shop_items": [],
         }
 
 
@@ -179,21 +164,24 @@ def build_invites_embed(target: discord.User | discord.Member) -> discord.Embed:
 
 def build_shop_embed() -> discord.Embed:
     if not shop_items:
-        items_text = "NO ITEMS CONFIGURED YET."
+        items_text = "NO ITEMS CONFIGURED YET.\nUSE `!addshop NAME | PRICE | DESCRIPTION` TO ADD ITEMS."
+        footer_text = ""
     else:
         lines = []
         for item in shop_items:
-            lines.append(
-                f"**• {item['name'].upper()}** — `{item['price'].upper()}`\n"
-                f"{item.get('description', '').upper()}"
-            )
+            desc = item.get("description", "").upper()
+            entry = f"**• {item['name'].upper()}** — `{item['price'].upper()}`"
+            if desc:
+                entry += f"\n{desc}"
+            lines.append(entry)
         items_text = "\n\n".join(lines)
+        footer_text = "\n\nCHOOSE AN ITEM BELOW TO OPEN A PURCHASE TICKET"
 
     return discord.Embed(
         description=(
-            f"### • BOTS SHOP\n\n"
-            f"{items_text}\n\n"
-            f"CHOOSE AN ITEM BELOW TO OPEN A PURCHASE TICKET"
+            f"### • SHOP\n\n"
+            f"{items_text}"
+            f"{footer_text}"
         ),
         color=0x2B2D31,
     )
@@ -238,6 +226,7 @@ async def create_user_ticket(
     prefix: str,
     title: str,
     extra_lines: list[str],
+    category_id: int | None = None,
 ):
     guild = interaction.guild
     user = interaction.user
@@ -267,7 +256,9 @@ async def create_user_ticket(
             view_channel=True, send_messages=True, read_message_history=True
         )
 
-    category = guild.get_channel(CATEGORIA_TICKET_ID) if CATEGORIA_TICKET_ID else None
+    category = guild.get_channel(category_id) if category_id else None
+    if not isinstance(category, discord.CategoryChannel):
+        category = None
 
     ticket_channel = await guild.create_text_channel(
         name=channel_name,
@@ -342,10 +333,11 @@ class ShopSelect(discord.ui.Select):
     def __init__(self):
         options = []
         for idx, item in enumerate(shop_items[:25]):
+            desc = item.get("description", "").upper() or "OPEN PURCHASE TICKET"
             options.append(
                 discord.SelectOption(
                     label=f"{item['name'].upper()} - {item['price'].upper()}"[:100],
-                    description=item.get("description", "OPEN PURCHASE TICKET").upper()[:100],
+                    description=desc[:100],
                     value=str(idx),
                 )
             )
@@ -353,7 +345,7 @@ class ShopSelect(discord.ui.Select):
             options.append(
                 discord.SelectOption(
                     label="NO ITEMS AVAILABLE",
-                    description="CONTACT STAFF",
+                    description="SHOP NOT CONFIGURED YET",
                     value="none",
                 )
             )
@@ -387,6 +379,7 @@ class ShopSelect(discord.ui.Select):
                 f"ITEM: **{item['name'].upper()}**",
                 f"PRICE: **{item['price'].upper()}**",
             ],
+            category_id=CATEGORIA_SHOP_ID,
         )
 
 
@@ -449,8 +442,15 @@ class TicketSelect(discord.ui.Select):
             )
             return
 
-        prefix = "redeem" if scelta == "redeem_bots" else "support"
-        titolo = "REDEEM BOTS" if scelta == "redeem_bots" else "SUPPORT"
+        if scelta == "redeem_bots":
+            prefix = "redeem"
+            titolo = "REDEEM BOTS"
+            target_category = CATEGORIA_REDEEM_ID
+        else:
+            prefix = "support"
+            titolo = "SUPPORT"
+            target_category = CATEGORIA_SUPPORT_ID
+
         await create_user_ticket(
             interaction=interaction,
             prefix=prefix,
@@ -459,6 +459,7 @@ class TicketSelect(discord.ui.Select):
                 f"USER: {user.mention}",
                 f"VALID INVITES: **{valid_count}**",
             ],
+            category_id=target_category,
         )
 
 
@@ -640,13 +641,13 @@ async def send_shop_panel(ctx):
 @commands.has_permissions(administrator=True)
 async def add_shop_item(ctx, *, raw_item: str):
     parts = [p.strip() for p in raw_item.split("|")]
-    if len(parts) < 2:
+    if len(parts) < 2 or not parts[0] or not parts[1]:
         await ctx.send("FORMAT: `!addshop ITEM NAME | PRICE | DESCRIPTION`")
         return
 
     name = parts[0].upper()
     price = parts[1].upper()
-    description = parts[2].upper() if len(parts) >= 3 else "CUSTOM BOTS PACKAGE"
+    description = parts[2].upper() if len(parts) >= 3 and parts[2] else ""
 
     for item in shop_items:
         if item["name"].upper() == name:
@@ -673,6 +674,14 @@ async def del_shop_item(ctx, *, item_name: str):
 
     save_data()
     await ctx.send(f"SHOP ITEM REMOVED: **{target}**")
+
+
+@bot.command(name="clearshop")
+@commands.has_permissions(administrator=True)
+async def clear_shop_items(ctx):
+    shop_items.clear()
+    save_data()
+    await ctx.send("SHOP CLEARED.")
 
 
 @bot.command(name="invites", aliases=["inviti"])
