@@ -19,9 +19,29 @@ CANALE_LOG_ID = 1556835753898549258       # ID del canale log degli inviti e alt
 CANALE_CMD_ID = 1580351910593175563       # ID del canale dove usare !invites
 CATEGORIA_TICKET_ID = None                  # Opzionale: ID categoria ticket
 RUOLO_STAFF_ID = 123456789012345678         # ID del ruolo staff per i ticket
+TAG_TICKET_ID = 1580582007933763645       # ID taggato quando viene aperto un ticket
 INVITI_RICHIESTI = 2
 BOT_PER_RICHIESTA = 3
 DATA_FILE = "invites.json"
+
+# --- CONFIGURAZIONE SHOP (PUOI MODIFICARE QUI O CON !ADDSHOP) ---
+DEFAULT_SHOP_ITEMS = [
+    {
+        "name": "3 BOTS",
+        "price": "1.00 EUR",
+        "description": "3 CUSTOM BOTS PACKAGE",
+    },
+    {
+        "name": "10 BOTS",
+        "price": "3.00 EUR",
+        "description": "10 CUSTOM BOTS PACKAGE",
+    },
+    {
+        "name": "25 BOTS",
+        "price": "6.00 EUR",
+        "description": "25 CUSTOM BOTS PACKAGE",
+    },
+]
 
 # --- ANTI-ALT CONFIG ---
 ALT_KICK_ENABLED = True
@@ -55,16 +75,21 @@ def load_data():
             "redeemed_bots": {},
             "purchased_bots": {},
             "ticket_owners": {},
+            "shop_items": list(DEFAULT_SHOP_ITEMS),
         }
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             raw = json.load(f)
+        saved_shop = raw.get("shop_items")
+        if not isinstance(saved_shop, list) or not saved_shop:
+            saved_shop = list(DEFAULT_SHOP_ITEMS)
         return {
             "user_invites": {int(k): int(v) for k, v in raw.get("user_invites", {}).items()},
             "invited_by_map": {int(k): int(v) for k, v in raw.get("invited_by_map", {}).items()},
             "redeemed_bots": {int(k): int(v) for k, v in raw.get("redeemed_bots", {}).items()},
             "purchased_bots": {int(k): int(v) for k, v in raw.get("purchased_bots", {}).items()},
             "ticket_owners": {int(k): int(v) for k, v in raw.get("ticket_owners", {}).items()},
+            "shop_items": saved_shop,
         }
     except (json.JSONDecodeError, OSError, ValueError):
         return {
@@ -73,6 +98,7 @@ def load_data():
             "redeemed_bots": {},
             "purchased_bots": {},
             "ticket_owners": {},
+            "shop_items": list(DEFAULT_SHOP_ITEMS),
         }
 
 
@@ -83,6 +109,7 @@ def save_data():
         "redeemed_bots": {str(k): v for k, v in redeemed_bots.items()},
         "purchased_bots": {str(k): v for k, v in purchased_bots.items()},
         "ticket_owners": {str(k): v for k, v in ticket_owners.items()},
+        "shop_items": shop_items,
     }
     with file_lock:
         with open(DATA_FILE, "w", encoding="utf-8") as f:
@@ -103,6 +130,7 @@ invited_by_map = data["invited_by_map"]
 redeemed_bots = data["redeemed_bots"]
 purchased_bots = data["purchased_bots"]
 ticket_owners = data["ticket_owners"]
+shop_items = data["shop_items"]
 recent_joins_by_inviter = {}
 
 
@@ -149,6 +177,28 @@ def build_invites_embed(target: discord.User | discord.Member) -> discord.Embed:
     )
 
 
+def build_shop_embed() -> discord.Embed:
+    if not shop_items:
+        items_text = "NO ITEMS CONFIGURED YET."
+    else:
+        lines = []
+        for item in shop_items:
+            lines.append(
+                f"**• {item['name'].upper()}** — `{item['price'].upper()}`\n"
+                f"{item.get('description', '').upper()}"
+            )
+        items_text = "\n\n".join(lines)
+
+    return discord.Embed(
+        description=(
+            f"### • BOTS SHOP\n\n"
+            f"{items_text}\n\n"
+            f"CHOOSE AN ITEM BELOW TO OPEN A PURCHASE TICKET"
+        ),
+        color=0x2B2D31,
+    )
+
+
 async def apply_join_role(member: discord.Member):
     ruolo_join = member.guild.get_role(RUOLO_JOIN_ID)
     if ruolo_join and ruolo_join not in member.roles:
@@ -183,6 +233,79 @@ async def sync_roles(guild: discord.Guild, inviter_id: int, valid_count: int):
             pass
 
 
+async def create_user_ticket(
+    interaction: discord.Interaction,
+    prefix: str,
+    title: str,
+    extra_lines: list[str],
+):
+    guild = interaction.guild
+    user = interaction.user
+    channel_name = f"ticket-{prefix}-{user.name}".lower()[:90]
+
+    existing = discord.utils.get(guild.text_channels, name=channel_name)
+    if existing:
+        await interaction.response.send_message(
+            f"YOU ALREADY HAVE AN OPEN TICKET: {existing.mention}",
+            ephemeral=True,
+        )
+        return
+
+    overwrites = {
+        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+        user: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True
+        ),
+        guild.me: discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, manage_channels=True
+        ),
+    }
+
+    staff_role = guild.get_role(RUOLO_STAFF_ID)
+    if staff_role:
+        overwrites[staff_role] = discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True
+        )
+
+    category = guild.get_channel(CATEGORIA_TICKET_ID) if CATEGORIA_TICKET_ID else None
+
+    ticket_channel = await guild.create_text_channel(
+        name=channel_name,
+        overwrites=overwrites,
+        category=category,
+    )
+
+    ticket_owners[ticket_channel.id] = user.id
+    save_data()
+
+    body = "\n".join(extra_lines)
+    embed = discord.Embed(
+        description=(
+            f"### • {title}\n\n"
+            f"{body}\n\n"
+            f"STAFF WILL ASSIST YOU SHORTLY."
+        ),
+        color=0x2B2D31,
+    )
+
+    mention_parts = [user.mention]
+    if TAG_TICKET_ID:
+        mention_parts.append(f"<@{TAG_TICKET_ID}>")
+    if staff_role:
+        mention_parts.append(staff_role.mention)
+
+    await ticket_channel.send(
+        content=" ".join(mention_parts),
+        embed=embed,
+        view=CloseTicketView(),
+        allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+    )
+    await interaction.response.send_message(
+        f"TICKET CREATED: {ticket_channel.mention}",
+        ephemeral=True,
+    )
+
+
 # --- MENU A TENDINA UTENTE PER !INVITES ---
 
 class InviteUserSelect(discord.ui.UserSelect):
@@ -211,6 +334,66 @@ class InviteLookupView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=180)
         self.add_item(InviteUserSelect())
+
+
+# --- SISTEMA SHOP ---
+
+class ShopSelect(discord.ui.Select):
+    def __init__(self):
+        options = []
+        for idx, item in enumerate(shop_items[:25]):
+            options.append(
+                discord.SelectOption(
+                    label=f"{item['name'].upper()} - {item['price'].upper()}"[:100],
+                    description=item.get("description", "OPEN PURCHASE TICKET").upper()[:100],
+                    value=str(idx),
+                )
+            )
+        if not options:
+            options.append(
+                discord.SelectOption(
+                    label="NO ITEMS AVAILABLE",
+                    description="CONTACT STAFF",
+                    value="none",
+                )
+            )
+
+        super().__init__(
+            placeholder="CHOOSE AN ITEM TO BUY",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="shop_select_menu",
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        val = self.values[0]
+        if val == "none":
+            await interaction.response.send_message("NO SHOP ITEMS CONFIGURED.", ephemeral=True)
+            return
+
+        idx = int(val)
+        if idx < 0 or idx >= len(shop_items):
+            await interaction.response.send_message("ITEM NOT FOUND. REOPEN !SHOP.", ephemeral=True)
+            return
+
+        item = shop_items[idx]
+        await create_user_ticket(
+            interaction=interaction,
+            prefix="shop",
+            title="SHOP PURCHASE",
+            extra_lines=[
+                f"USER: {interaction.user.mention}",
+                f"ITEM: **{item['name'].upper()}**",
+                f"PRICE: **{item['price'].upper()}**",
+            ],
+        )
+
+
+class ShopPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(ShopSelect())
 
 
 # --- SISTEMA TICKET (MENU A TENDINA IN MAIUSCOLO) ---
@@ -254,10 +437,8 @@ class TicketSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction):
-        guild = interaction.guild
         user = interaction.user
         scelta = self.values[0]
-
         valid_count = user_invites.get(user.id, 0)
 
         if scelta == "redeem_bots" and valid_count < INVITI_RICHIESTI:
@@ -269,62 +450,15 @@ class TicketSelect(discord.ui.Select):
             return
 
         prefix = "redeem" if scelta == "redeem_bots" else "support"
-        channel_name = f"ticket-{prefix}-{user.name}".lower()[:90]
-
-        existing = discord.utils.get(guild.text_channels, name=channel_name)
-        if existing:
-            await interaction.response.send_message(
-                f"YOU ALREADY HAVE AN OPEN TICKET: {existing.mention}",
-                ephemeral=True,
-            )
-            return
-
-        overwrites = {
-            guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            user: discord.PermissionOverwrite(
-                view_channel=True, send_messages=True, read_message_history=True
-            ),
-            guild.me: discord.PermissionOverwrite(
-                view_channel=True, send_messages=True, manage_channels=True
-            ),
-        }
-
-        staff_role = guild.get_role(RUOLO_STAFF_ID)
-        if staff_role:
-            overwrites[staff_role] = discord.PermissionOverwrite(
-                view_channel=True, send_messages=True, read_message_history=True
-            )
-
-        category = guild.get_channel(CATEGORIA_TICKET_ID) if CATEGORIA_TICKET_ID else None
-
-        ticket_channel = await guild.create_text_channel(
-            name=channel_name,
-            overwrites=overwrites,
-            category=category,
-        )
-
-        ticket_owners[ticket_channel.id] = user.id
-        save_data()
-
         titolo = "REDEEM BOTS" if scelta == "redeem_bots" else "SUPPORT"
-        embed = discord.Embed(
-            description=(
-                f"### • {titolo}\n\n"
-                f"USER: {user.mention}\n"
-                f"VALID INVITES: **{valid_count}**\n\n"
-                f"STAFF WILL ASSIST YOU SHORTLY."
-            ),
-            color=0x2B2D31,
-        )
-
-        mention_text = f"{user.mention}"
-        if staff_role:
-            mention_text += f" {staff_role.mention}"
-
-        await ticket_channel.send(content=mention_text, embed=embed, view=CloseTicketView())
-        await interaction.response.send_message(
-            f"TICKET CREATED: {ticket_channel.mention}",
-            ephemeral=True,
+        await create_user_ticket(
+            interaction=interaction,
+            prefix=prefix,
+            title=titolo,
+            extra_lines=[
+                f"USER: {user.mention}",
+                f"VALID INVITES: **{valid_count}**",
+            ],
         )
 
 
@@ -340,6 +474,7 @@ class TicketPanelView(discord.ui.View):
 async def on_ready():
     bot.add_view(TicketPanelView())
     bot.add_view(CloseTicketView())
+    bot.add_view(ShopPanelView())
     print(f"BOT CONNESSO COME {bot.user.name}")
     await bot.change_presence(activity=discord.Game(name="2 INVITES = 3 BOTS!"))
     for guild in bot.guilds:
@@ -493,6 +628,51 @@ async def send_ticket_panel(ctx):
         color=0x2B2D31,
     )
     await ctx.send(embed=embed, view=TicketPanelView())
+
+
+@bot.command(name="shop")
+@commands.has_permissions(administrator=True)
+async def send_shop_panel(ctx):
+    await ctx.send(embed=build_shop_embed(), view=ShopPanelView())
+
+
+@bot.command(name="addshop")
+@commands.has_permissions(administrator=True)
+async def add_shop_item(ctx, *, raw_item: str):
+    parts = [p.strip() for p in raw_item.split("|")]
+    if len(parts) < 2:
+        await ctx.send("FORMAT: `!addshop ITEM NAME | PRICE | DESCRIPTION`")
+        return
+
+    name = parts[0].upper()
+    price = parts[1].upper()
+    description = parts[2].upper() if len(parts) >= 3 else "CUSTOM BOTS PACKAGE"
+
+    for item in shop_items:
+        if item["name"].upper() == name:
+            item["price"] = price
+            item["description"] = description
+            save_data()
+            await ctx.send(f"SHOP ITEM UPDATED: **{name}** — `{price}`")
+            return
+
+    shop_items.append({"name": name, "price": price, "description": description})
+    save_data()
+    await ctx.send(f"SHOP ITEM ADDED: **{name}** — `{price}`")
+
+
+@bot.command(name="delshop")
+@commands.has_permissions(administrator=True)
+async def del_shop_item(ctx, *, item_name: str):
+    target = item_name.strip().upper()
+    before = len(shop_items)
+    shop_items[:] = [i for i in shop_items if i["name"].upper() != target]
+    if len(shop_items) == before:
+        await ctx.send(f"ITEM NOT FOUND: **{target}**")
+        return
+
+    save_data()
+    await ctx.send(f"SHOP ITEM REMOVED: **{target}**")
 
 
 @bot.command(name="invites", aliases=["inviti"])
