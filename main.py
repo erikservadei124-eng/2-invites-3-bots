@@ -104,6 +104,21 @@ def save_data():
             json.dump(payload, f, indent=2)
 
 
+def upsert_shop_item(name: str, price: str, description: str = ""):
+    clean_name = name.strip().upper()
+    clean_price = price.strip().upper()
+    clean_desc = description.strip().upper()
+    for item in shop_items:
+        if item["name"].upper() == clean_name:
+            item["price"] = clean_price
+            item["description"] = clean_desc
+            save_data()
+            return "UPDATED"
+    shop_items.append({"name": clean_name, "price": clean_price, "description": clean_desc})
+    save_data()
+    return "ADDED"
+
+
 intents = discord.Intents.default()
 intents.members = True
 intents.invites = True
@@ -182,7 +197,7 @@ def build_invites_embed(target: discord.User | discord.Member) -> discord.Embed:
 
 def build_shop_embed() -> discord.Embed:
     if not shop_items:
-        items_text = "🛒 NO ITEMS CONFIGURED YET.\n⚙️ USE `!addshop NAME | PRICE | DESCRIPTION` TO ADD ITEMS."
+        items_text = "🛒 NO ITEMS CONFIGURED YET.\n⚙️ CLICK **CONFIGURE SHOP** BELOW TO ADD ITEMS."
         footer_text = ""
     else:
         lines = []
@@ -596,7 +611,113 @@ class InviteLookupView(discord.ui.View):
         self.add_item(InviteUserSelect())
 
 
-# --- SISTEMA SHOP ---
+# --- SISTEMA SHOP + CONFIGURAZIONE DA TASTO ---
+
+class ShopAddItemModal(discord.ui.Modal, title="🛒 ADD / UPDATE SHOP ITEM"):
+    item_name_input = discord.ui.TextInput(
+        label="ITEM NAME",
+        placeholder="EX: 3 BOTS",
+        required=True,
+        max_length=80,
+    )
+    item_price_input = discord.ui.TextInput(
+        label="PRICE",
+        placeholder="EX: 2.50 EUR",
+        required=True,
+        max_length=40,
+    )
+    item_desc_input = discord.ui.TextInput(
+        label="DESCRIPTION (OPTIONAL)",
+        placeholder="EX: FAST DELIVERY",
+        required=False,
+        max_length=100,
+    )
+
+    def __init__(self, panel_message: discord.Message | None = None):
+        super().__init__()
+        self.panel_message = panel_message
+
+    async def on_submit(self, interaction: discord.Interaction):
+        status = upsert_shop_item(
+            str(self.item_name_input.value),
+            str(self.item_price_input.value),
+            str(self.item_desc_input.value),
+        )
+        msg = self.panel_message or interaction.message
+        if msg:
+            try:
+                await msg.edit(embed=build_shop_embed(), view=ShopPanelView())
+            except discord.HTTPException:
+                pass
+        await interaction.response.send_message(
+            f"✅ ITEM {status}: **{str(self.item_name_input.value).strip().upper()}** — 💰 `{str(self.item_price_input.value).strip().upper()}`",
+            ephemeral=True,
+        )
+
+
+class ShopRemoveItemModal(discord.ui.Modal, title="🗑️ REMOVE / CLEAR SHOP"):
+    target_input = discord.ui.TextInput(
+        label="ITEM NAME OR TYPE CLEAR",
+        placeholder="EX: 3 BOTS  OR  CLEAR",
+        required=True,
+        max_length=80,
+    )
+
+    def __init__(self, panel_message: discord.Message | None = None):
+        super().__init__()
+        self.panel_message = panel_message
+
+    async def on_submit(self, interaction: discord.Interaction):
+        val = str(self.target_input.value).strip().upper()
+        msg = self.panel_message or interaction.message
+
+        if val == "CLEAR":
+            shop_items.clear()
+            save_data()
+            if msg:
+                try:
+                    await msg.edit(embed=build_shop_embed(), view=ShopPanelView())
+                except discord.HTTPException:
+                    pass
+            await interaction.response.send_message("🧹 SHOP CLEARED.", ephemeral=True)
+            return
+
+        before = len(shop_items)
+        shop_items[:] = [i for i in shop_items if i["name"].upper() != val]
+        if len(shop_items) == before:
+            await interaction.response.send_message(f"❌ ITEM NOT FOUND: **{val}**", ephemeral=True)
+            return
+
+        save_data()
+        if msg:
+            try:
+                await msg.edit(embed=build_shop_embed(), view=ShopPanelView())
+            except discord.HTTPException:
+                pass
+        await interaction.response.send_message(f"🗑️ REMOVED ITEM: **{val}**", ephemeral=True)
+
+
+class ShopConfigActionsView(discord.ui.View):
+    def __init__(self, panel_message: discord.Message):
+        super().__init__(timeout=180)
+        self.panel_message = panel_message
+
+    @discord.ui.button(
+        label="ADD / EDIT ITEM",
+        emoji="➕",
+        style=discord.ButtonStyle.success,
+    )
+    async def add_edit_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ShopAddItemModal(panel_message=self.panel_message))
+
+    @discord.ui.button(
+        label="REMOVE / CLEAR",
+        emoji="🗑️",
+        style=discord.ButtonStyle.danger,
+    )
+    async def remove_clear_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(ShopRemoveItemModal(panel_message=self.panel_message))
+
 
 class ShopSelect(discord.ui.Select):
     def __init__(self):
@@ -658,6 +779,22 @@ class ShopPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
         self.add_item(ShopSelect())
+
+    @discord.ui.button(
+        label="CONFIGURE SHOP",
+        emoji="⚙️",
+        style=discord.ButtonStyle.secondary,
+        custom_id="shop_configure_btn",
+    )
+    async def configure_shop(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message("⛔ ONLY ADMINS CAN CONFIGURE THE SHOP.", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            "⚙️ **SHOP CONFIGURATION** — CHOOSE AN ACTION:",
+            view=ShopConfigActionsView(panel_message=interaction.message),
+            ephemeral=True,
+        )
 
 
 # --- SISTEMA TICKET (MENU A TENDINA IN MAIUSCOLO) ---
@@ -985,18 +1122,8 @@ async def add_shop_item(ctx, *, raw_item: str):
     name = parts[0].upper()
     price = parts[1].upper()
     description = parts[2].upper() if len(parts) >= 3 and parts[2] else ""
-
-    for item in shop_items:
-        if item["name"].upper() == name:
-            item["price"] = price
-            item["description"] = description
-            save_data()
-            await ctx.send(f"✅ SHOP ITEM UPDATED: **{name}** — 💰 `{price}`")
-            return
-
-    shop_items.append({"name": name, "price": price, "description": description})
-    save_data()
-    await ctx.send(f"✅ SHOP ITEM ADDED: **{name}** — 💰 `{price}`")
+    status = upsert_shop_item(name, price, description)
+    await ctx.send(f"✅ SHOP ITEM {status}: **{name}** — 💰 `{price}`")
 
 
 @bot.command(name="delshop")
