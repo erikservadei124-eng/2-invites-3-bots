@@ -26,8 +26,7 @@ CATEGORIA_SUPPORT_ID = 1580583721193443399          # Categoria ticket SUPPORT
 CATEGORIA_REDEEM_ID = 1580583799404630147           # Categoria ticket REDEEM BOTS
 CATEGORIA_SHOP_ID = None                            # Categoria opzionale per ticket SHOP
 
-RUOLO_STAFF_ID = 123456789012345678                 # ID del ruolo staff per i ticket
-TAG_TICKET_ID = 1580582007933763645               # ID taggato quando viene aperto un ticket
+RUOLO_STAFF_ID = 1580582007933763645                # ID staff taggato quando viene aperto un ticket
 INVITI_RICHIESTI = 2
 BOT_PER_RICHIESTA = 3
 DATA_FILE = "invites.json"
@@ -170,12 +169,12 @@ def build_invites_embed(target: discord.User | discord.Member) -> discord.Embed:
 
     return discord.Embed(
         description=(
-            f"### • INVITES\n\n"
-            f"USER: {target.mention}\n"
-            f"VALID INVITES: **{valid_count}**\n"
-            f"REDEEMED: **{redeemed_count}**\n"
-            f"AVAILABLE FROM INVITES: **{available_from_invites}**\n"
-            f"PURCHASED BOTS: **{purchased_count}**"
+            f"### 📨 • INVITES\n\n"
+            f"👤 USER: {target.mention}\n"
+            f"✅ VALID INVITES: **{valid_count}**\n"
+            f"🤖 REDEEMED: **{redeemed_count}**\n"
+            f"🎁 AVAILABLE FROM INVITES: **{available_from_invites}**\n"
+            f"💳 PURCHASED BOTS: **{purchased_count}**"
         ),
         color=0x2B2D31,
     )
@@ -183,22 +182,22 @@ def build_invites_embed(target: discord.User | discord.Member) -> discord.Embed:
 
 def build_shop_embed() -> discord.Embed:
     if not shop_items:
-        items_text = "NO ITEMS CONFIGURED YET.\nUSE `!addshop NAME | PRICE | DESCRIPTION` TO ADD ITEMS."
+        items_text = "🛒 NO ITEMS CONFIGURED YET.\n⚙️ USE `!addshop NAME | PRICE | DESCRIPTION` TO ADD ITEMS."
         footer_text = ""
     else:
         lines = []
         for item in shop_items:
             desc = item.get("description", "").upper()
-            entry = f"**• {item['name'].upper()}** — `{item['price'].upper()}`"
+            entry = f"🤖 **• {item['name'].upper()}** — 💰 `{item['price'].upper()}`"
             if desc:
-                entry += f"\n{desc}"
+                entry += f"\n📝 {desc}"
             lines.append(entry)
         items_text = "\n\n".join(lines)
-        footer_text = "\n\nCHOOSE AN ITEM BELOW TO OPEN A PURCHASE TICKET"
+        footer_text = "\n\n🎟️ CHOOSE AN ITEM BELOW TO OPEN A PURCHASE TICKET"
 
     return discord.Embed(
         description=(
-            f"### • SHOP\n\n"
+            f"### 🛒 • SHOP\n\n"
             f"{items_text}"
             f"{footer_text}"
         ),
@@ -215,23 +214,23 @@ def build_giveaway_embed(gw: dict, ended: bool = False, winner_mentions: list[st
     if not ended:
         return discord.Embed(
             description=(
-                f"### • GIVEAWAY\n\n"
-                f"PRIZE: **{prize}**\n"
-                f"WINNERS: **{winners_count}**\n"
-                f"ENTRIES: **{entries_count}**\n"
-                f"ENDS: <t:{end_ts}:R> (<t:{end_ts}:f>)\n\n"
-                f"CLICK THE BUTTON BELOW TO ENTER"
+                f"### 🎉 • GIVEAWAY\n\n"
+                f"🎁 PRIZE: **{prize}**\n"
+                f"🏆 WINNERS: **{winners_count}**\n"
+                f"👥 ENTRIES: **{entries_count}**\n"
+                f"⏳ ENDS: <t:{end_ts}:R> (<t:{end_ts}:f>)\n\n"
+                f"✨ CLICK THE BUTTON BELOW TO ENTER"
             ),
             color=0x2B2D31,
         )
 
-    winners_str = ", ".join(winner_mentions) if winner_mentions else "NO VALID ENTRIES"
+    winners_str = ", ".join(winner_mentions) if winner_mentions else "❌ NO VALID ENTRIES"
     return discord.Embed(
         description=(
-            f"### • GIVEAWAY ENDED\n\n"
-            f"PRIZE: **{prize}**\n"
-            f"WINNERS: {winners_str}\n"
-            f"TOTAL ENTRIES: **{entries_count}**"
+            f"### 🏁 • GIVEAWAY ENDED\n\n"
+            f"🎁 PRIZE: **{prize}**\n"
+            f"🏆 WINNERS: {winners_str}\n"
+            f"👥 TOTAL ENTRIES: **{entries_count}**"
         ),
         color=0x2B2D31,
     )
@@ -285,7 +284,7 @@ async def create_user_ticket(
     existing = discord.utils.get(guild.text_channels, name=channel_name)
     if existing:
         await interaction.response.send_message(
-            f"YOU ALREADY HAVE AN OPEN TICKET: {existing.mention}",
+            f"⚠️ YOU ALREADY HAVE AN OPEN TICKET: {existing.mention}",
             ephemeral=True,
         )
         return
@@ -300,7 +299,7 @@ async def create_user_ticket(
         ),
     }
 
-    staff_role = guild.get_role(RUOLO_STAFF_ID)
+    staff_role = guild.get_role(RUOLO_STAFF_ID) if RUOLO_STAFF_ID else None
     if staff_role:
         overwrites[staff_role] = discord.PermissionOverwrite(
             view_channel=True, send_messages=True, read_message_history=True
@@ -322,18 +321,16 @@ async def create_user_ticket(
     body = "\n".join(extra_lines)
     embed = discord.Embed(
         description=(
-            f"### • {title}\n\n"
+            f"### 🎫 • {title}\n\n"
             f"{body}\n\n"
-            f"STAFF WILL ASSIST YOU SHORTLY."
+            f"💬 STAFF WILL ASSIST YOU SHORTLY."
         ),
         color=0x2B2D31,
     )
 
     mention_parts = [user.mention]
-    if TAG_TICKET_ID:
-        mention_parts.append(f"<@{TAG_TICKET_ID}>")
-    if staff_role:
-        mention_parts.append(staff_role.mention)
+    if RUOLO_STAFF_ID:
+        mention_parts.append(f"<@&{RUOLO_STAFF_ID}>")
 
     await ticket_channel.send(
         content=" ".join(mention_parts),
@@ -342,7 +339,7 @@ async def create_user_ticket(
         allowed_mentions=discord.AllowedMentions(users=True, roles=True),
     )
     await interaction.response.send_message(
-        f"TICKET CREATED: {ticket_channel.mention}",
+        f"✅ TICKET CREATED: {ticket_channel.mention}",
         ephemeral=True,
     )
 
@@ -395,11 +392,11 @@ async def finish_giveaway(msg_id_str: str):
 
     if winners:
         await channel.send(
-            f"CONGRATULATIONS {', '.join(winner_mentions)}! YOU WON **{gw['prize'].upper()}**!",
+            f"🎉 CONGRATULATIONS {', '.join(winner_mentions)}! YOU WON **{gw['prize'].upper()}**! 🏆",
             allowed_mentions=discord.AllowedMentions(users=True),
         )
     else:
-        await channel.send(f"GIVEAWAY FOR **{gw['prize'].upper()}** ENDED WITH NO VALID ENTRIES.")
+        await channel.send(f"😔 GIVEAWAY FOR **{gw['prize'].upper()}** ENDED WITH NO VALID ENTRIES.")
 
 
 async def giveaway_timer(msg_id_str: str):
@@ -424,6 +421,7 @@ class GiveawayJoinView(discord.ui.View):
 
     @discord.ui.button(
         label="ENTER GIVEAWAY",
+        emoji="🎉",
         style=discord.ButtonStyle.secondary,
         custom_id="giveaway_enter_btn",
     )
@@ -431,7 +429,7 @@ class GiveawayJoinView(discord.ui.View):
         msg_id_str = str(interaction.message.id)
         gw = giveaways.get(msg_id_str)
         if not gw or gw.get("ended"):
-            await interaction.response.send_message("THIS GIVEAWAY HAS ALREADY ENDED.", ephemeral=True)
+            await interaction.response.send_message("🏁 THIS GIVEAWAY HAS ALREADY ENDED.", ephemeral=True)
             return
 
         entries = gw.setdefault("entries", [])
@@ -440,13 +438,13 @@ class GiveawayJoinView(discord.ui.View):
             entries.remove(uid)
             save_data()
             await interaction.message.edit(embed=build_giveaway_embed(gw, ended=False), view=self)
-            await interaction.response.send_message("YOU LEFT THE GIVEAWAY.", ephemeral=True)
+            await interaction.response.send_message("👋 YOU LEFT THE GIVEAWAY.", ephemeral=True)
             return
 
         entries.append(uid)
         save_data()
         await interaction.message.edit(embed=build_giveaway_embed(gw, ended=False), view=self)
-        await interaction.response.send_message("YOU ENTERED THE GIVEAWAY!", ephemeral=True)
+        await interaction.response.send_message("🎉 YOU ENTERED THE GIVEAWAY!", ephemeral=True)
 
 
 class GiveawayEndedView(discord.ui.View):
@@ -455,6 +453,7 @@ class GiveawayEndedView(discord.ui.View):
 
     @discord.ui.button(
         label="GIVEAWAY ENDED",
+        emoji="🏁",
         style=discord.ButtonStyle.secondary,
         disabled=True,
         custom_id="giveaway_ended_btn",
@@ -463,7 +462,7 @@ class GiveawayEndedView(discord.ui.View):
         pass
 
 
-class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
+class GiveawayConfigModal(discord.ui.Modal, title="🎉 CONFIGURE GIVEAWAY"):
     prize_input = discord.ui.TextInput(
         label="PRIZE",
         placeholder="EX: 3 BOTS",
@@ -494,7 +493,7 @@ class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
         seconds = parse_duration(str(self.duration_input.value))
         if seconds is None:
             await interaction.response.send_message(
-                "INVALID DURATION. USE FORMAT LIKE `30S`, `10M`, `2H`, `1D`.",
+                "❌ INVALID DURATION. USE FORMAT LIKE `30S`, `10M`, `2H`, `1D`.",
                 ephemeral=True,
             )
             return
@@ -505,7 +504,7 @@ class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
                 raise ValueError
         except ValueError:
             await interaction.response.send_message(
-                "WINNERS MUST BE A NUMBER BETWEEN 1 AND 50.",
+                "❌ WINNERS MUST BE A NUMBER BETWEEN 1 AND 50.",
                 ephemeral=True,
             )
             return
@@ -514,11 +513,11 @@ class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
         raw_ch = str(self.channel_input.value).strip()
         if raw_ch:
             if not raw_ch.isdigit():
-                await interaction.response.send_message("INVALID CHANNEL ID.", ephemeral=True)
+                await interaction.response.send_message("❌ INVALID CHANNEL ID.", ephemeral=True)
                 return
             ch = interaction.guild.get_channel(int(raw_ch))
             if not isinstance(ch, discord.TextChannel):
-                await interaction.response.send_message("TEXT CHANNEL NOT FOUND.", ephemeral=True)
+                await interaction.response.send_message("❌ TEXT CHANNEL NOT FOUND.", ephemeral=True)
                 return
             target_channel = ch
 
@@ -544,7 +543,7 @@ class GiveawayConfigModal(discord.ui.Modal, title="CONFIGURE GIVEAWAY"):
         asyncio.create_task(giveaway_timer(msg_id_str))
 
         await interaction.response.send_message(
-            f"GIVEAWAY STARTED IN {target_channel.mention}!",
+            f"🎉 GIVEAWAY STARTED IN {target_channel.mention}!",
             ephemeral=True,
         )
 
@@ -556,12 +555,13 @@ class GiveawaySetupView(discord.ui.View):
 
     @discord.ui.button(
         label="CONFIGURE & START",
+        emoji="⚙️",
         style=discord.ButtonStyle.success,
         custom_id="open_giveaway_modal_btn",
     )
     async def open_modal(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.author_id and not interaction.user.guild_permissions.administrator:
-            await interaction.response.send_message("ONLY ADMINS CAN CONFIGURE THIS.", ephemeral=True)
+            await interaction.response.send_message("⛔ ONLY ADMINS CAN CONFIGURE THIS.", ephemeral=True)
             return
         await interaction.response.send_modal(GiveawayConfigModal())
 
@@ -571,7 +571,7 @@ class GiveawaySetupView(discord.ui.View):
 class InviteUserSelect(discord.ui.UserSelect):
     def __init__(self):
         super().__init__(
-            placeholder="USER",
+            placeholder="👤 USER",
             min_values=1,
             max_values=1,
             custom_id="invites_user_select",
@@ -580,7 +580,7 @@ class InviteUserSelect(discord.ui.UserSelect):
     async def callback(self, interaction: discord.Interaction):
         if interaction.channel_id != CANALE_CMD_ID:
             await interaction.response.send_message(
-                f"THIS COMMAND CAN ONLY BE USED IN <#{CANALE_CMD_ID}>.",
+                f"⚠️ THIS COMMAND CAN ONLY BE USED IN <#{CANALE_CMD_ID}>.",
                 ephemeral=True,
             )
             return
@@ -606,6 +606,7 @@ class ShopSelect(discord.ui.Select):
             options.append(
                 discord.SelectOption(
                     label=f"{item['name'].upper()} - {item['price'].upper()}"[:100],
+                    emoji="🛍️",
                     description=desc[:100],
                     value=str(idx),
                 )
@@ -614,13 +615,14 @@ class ShopSelect(discord.ui.Select):
             options.append(
                 discord.SelectOption(
                     label="NO ITEMS AVAILABLE",
+                    emoji="🛒",
                     description="SHOP NOT CONFIGURED YET",
                     value="none",
                 )
             )
 
         super().__init__(
-            placeholder="CHOOSE AN ITEM TO BUY",
+            placeholder="🛒 CHOOSE AN ITEM TO BUY",
             min_values=1,
             max_values=1,
             options=options,
@@ -630,12 +632,12 @@ class ShopSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         val = self.values[0]
         if val == "none":
-            await interaction.response.send_message("NO SHOP ITEMS CONFIGURED.", ephemeral=True)
+            await interaction.response.send_message("🛒 NO SHOP ITEMS CONFIGURED.", ephemeral=True)
             return
 
         idx = int(val)
         if idx < 0 or idx >= len(shop_items):
-            await interaction.response.send_message("ITEM NOT FOUND. REOPEN !SHOP.", ephemeral=True)
+            await interaction.response.send_message("❌ ITEM NOT FOUND. REOPEN !SHOP.", ephemeral=True)
             return
 
         item = shop_items[idx]
@@ -644,9 +646,9 @@ class ShopSelect(discord.ui.Select):
             prefix="shop",
             title="SHOP PURCHASE",
             extra_lines=[
-                f"USER: {interaction.user.mention}",
-                f"ITEM: **{item['name'].upper()}**",
-                f"PRICE: **{item['price'].upper()}**",
+                f"👤 USER: {interaction.user.mention}",
+                f"🤖 ITEM: **{item['name'].upper()}**",
+                f"💰 PRICE: **{item['price'].upper()}**",
             ],
             category_id=CATEGORIA_SHOP_ID,
         )
@@ -666,13 +668,14 @@ class CloseTicketView(discord.ui.View):
 
     @discord.ui.button(
         label="CLOSE TICKET",
+        emoji="🔒",
         style=discord.ButtonStyle.danger,
         custom_id="close_ticket_btn",
     )
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         ticket_owners.pop(interaction.channel.id, None)
         save_data()
-        await interaction.response.send_message("CLOSING TICKET...", ephemeral=True)
+        await interaction.response.send_message("🔒 CLOSING TICKET...", ephemeral=True)
         await interaction.channel.delete()
 
 
@@ -681,17 +684,19 @@ class TicketSelect(discord.ui.Select):
         options = [
             discord.SelectOption(
                 label="REDEEM BOTS",
+                emoji="🤖",
                 description="USE YOUR INVITES TO REDEEM BOTS",
                 value="redeem_bots",
             ),
             discord.SelectOption(
                 label="SUPPORT",
+                emoji="🛠️",
                 description="ASK A QUESTION OR GET HELP",
                 value="support",
             ),
         ]
         super().__init__(
-            placeholder="CHOOSE AN OPTION",
+            placeholder="🎫 CHOOSE AN OPTION",
             min_values=1,
             max_values=1,
             options=options,
@@ -705,7 +710,7 @@ class TicketSelect(discord.ui.Select):
 
         if scelta == "redeem_bots" and valid_count < INVITI_RICHIESTI:
             await interaction.response.send_message(
-                f"YOU NEED AT LEAST **{INVITI_RICHIESTI} VALID INVITES** TO REDEEM BOTS. "
+                f"⚠️ YOU NEED AT LEAST **{INVITI_RICHIESTI} VALID INVITES** TO REDEEM BOTS. "
                 f"YOUR CURRENT VALID INVITES: **{valid_count}**.",
                 ephemeral=True,
             )
@@ -725,8 +730,8 @@ class TicketSelect(discord.ui.Select):
             prefix=prefix,
             title=titolo,
             extra_lines=[
-                f"USER: {user.mention}",
-                f"VALID INVITES: **{valid_count}**",
+                f"👤 USER: {user.mention}",
+                f"📨 VALID INVITES: **{valid_count}**",
             ],
             category_id=target_category,
         )
@@ -753,7 +758,7 @@ async def on_ready():
             asyncio.create_task(giveaway_timer(msg_id_str))
 
     print(f"BOT CONNESSO COME {bot.user.name}")
-    await bot.change_presence(activity=discord.Game(name="2 INVITES = 3 BOTS!"))
+    await bot.change_presence(activity=discord.Game(name="🤖 2 INVITES = 3 BOTS!"))
     for guild in bot.guilds:
         try:
             invites_cache[guild.id] = await guild.invites()
@@ -803,10 +808,10 @@ async def on_member_join(member):
             if canale_log:
                 embed = discord.Embed(
                     description=(
-                        f"### • ALT KICKED\n\n"
-                        f"MEMBER: `{member.name}`\n"
-                        f"INVITED BY: {inviter_display}\n"
-                        f"REASON: `{alt_reason}`"
+                        f"### 🛡️ • ALT KICKED\n\n"
+                        f"👤 MEMBER: `{member.name}`\n"
+                        f"📨 INVITED BY: {inviter_display}\n"
+                        f"⚠️ REASON: `{alt_reason}`"
                     ),
                     color=0x2B2D31,
                 )
@@ -814,7 +819,7 @@ async def on_member_join(member):
         except discord.Forbidden:
             if canale_log:
                 await canale_log.send(
-                    f"MISSING KICK PERMISSION FOR ALT ACCOUNT `{member.name}` ({alt_reason})."
+                    f"⚠️ MISSING KICK PERMISSION FOR ALT ACCOUNT `{member.name}` ({alt_reason})."
                 )
         return
 
@@ -837,10 +842,10 @@ async def on_member_join(member):
     if canale_log:
         embed = discord.Embed(
             description=(
-                f"### • MEMBER JOINED\n\n"
-                f"MEMBER: `{member.name}`\n"
-                f"INVITED BY: {inviter.mention}\n"
-                f"VALID INVITES: **{valid_count}**"
+                f"### 📥 • MEMBER JOINED\n\n"
+                f"👤 MEMBER: `{member.name}`\n"
+                f"📨 INVITED BY: {inviter.mention}\n"
+                f"✅ VALID INVITES: **{valid_count}**"
             ),
             color=0x2B2D31,
         )
@@ -871,10 +876,10 @@ async def on_member_remove(member):
     if canale_log:
         embed = discord.Embed(
             description=(
-                f"### • MEMBER LEFT\n\n"
-                f"MEMBER: `{member.name}`\n"
-                f"INVITED BY: {inviter_display}\n"
-                f"VALID INVITES: **{new_count}**"
+                f"### 📤 • MEMBER LEFT\n\n"
+                f"👤 MEMBER: `{member.name}`\n"
+                f"📨 INVITED BY: {inviter_display}\n"
+                f"✅ VALID INVITES: **{new_count}**"
             ),
             color=0x2B2D31,
         )
@@ -884,11 +889,11 @@ async def on_member_remove(member):
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, (commands.MissingPermissions, commands.CheckFailure)):
-        await ctx.send("YOU NEED ADMINISTRATOR PERMISSIONS TO USE THIS COMMAND.")
+        await ctx.send("⛔ YOU NEED ADMINISTRATOR PERMISSIONS TO USE THIS COMMAND.")
     elif isinstance(error, commands.MissingRequiredArgument):
-        await ctx.send("MISSING COMMAND ARGUMENTS. CHECK YOUR INPUT AND TRY AGAIN.")
+        await ctx.send("⚠️ MISSING COMMAND ARGUMENTS. CHECK YOUR INPUT AND TRY AGAIN.")
     elif isinstance(error, commands.BadArgument):
-        await ctx.send("INVALID ARGUMENT PROVIDED (CHECK USER OR NUMBER).")
+        await ctx.send("⚠️ INVALID ARGUMENT PROVIDED (CHECK USER OR NUMBER).")
 
 
 # --- COMANDI ---
@@ -898,8 +903,8 @@ async def on_command_error(ctx, error):
 async def giveaway_panel(ctx):
     embed = discord.Embed(
         description=(
-            "### • GIVEAWAY SETUP\n\n"
-            "CLICK THE BUTTON BELOW TO CONFIGURE AND START A NEW GIVEAWAY"
+            "### 🎉 • GIVEAWAY SETUP\n\n"
+            "⚙️ CLICK THE BUTTON BELOW TO CONFIGURE AND START A NEW GIVEAWAY"
         ),
         color=0x2B2D31,
     )
@@ -911,10 +916,10 @@ async def giveaway_panel(ctx):
 async def giveaway_end_now(ctx, message_id: int):
     msg_id_str = str(message_id)
     if msg_id_str not in giveaways:
-        await ctx.send("GIVEAWAY NOT FOUND.")
+        await ctx.send("❌ GIVEAWAY NOT FOUND.")
         return
     await finish_giveaway(msg_id_str)
-    await ctx.send("GIVEAWAY ENDED.")
+    await ctx.send("🏁 GIVEAWAY ENDED.")
 
 
 @bot.command(name="greroll")
@@ -923,7 +928,7 @@ async def giveaway_reroll(ctx, message_id: int):
     msg_id_str = str(message_id)
     gw = giveaways.get(msg_id_str)
     if not gw or not gw.get("ended"):
-        await ctx.send("ENDED GIVEAWAY NOT FOUND.")
+        await ctx.send("❌ ENDED GIVEAWAY NOT FOUND.")
         return
 
     valid_members = [
@@ -932,7 +937,7 @@ async def giveaway_reroll(ctx, message_id: int):
         if ctx.guild.get_member(int(uid)) and not ctx.guild.get_member(int(uid)).bot
     ]
     if not valid_members:
-        await ctx.send("NO VALID ENTRIES TO REROLL.")
+        await ctx.send("❌ NO VALID ENTRIES TO REROLL.")
         return
 
     winner = random.choice(valid_members)
@@ -944,7 +949,7 @@ async def giveaway_reroll(ctx, message_id: int):
             pass
 
     await ctx.send(
-        f"NEW WINNER FOR **{gw['prize'].upper()}**: {winner.mention}!",
+        f"🎉 NEW WINNER FOR **{gw['prize'].upper()}**: {winner.mention}! 🏆",
         allowed_mentions=discord.AllowedMentions(users=True),
     )
 
@@ -954,9 +959,9 @@ async def giveaway_reroll(ctx, message_id: int):
 async def send_ticket_panel(ctx):
     embed = discord.Embed(
         description=(
-            "### • BOTS REDEEM\n\n"
-            "2 INVITES = 3 BOTS\n"
-            "CHOOSE AN OPTION BELOW TO OPEN A TICKET"
+            "### 🎫 • BOTS REDEEM\n\n"
+            "🤖 **2 INVITES = 3 BOTS**\n"
+            "✨ CHOOSE AN OPTION BELOW TO OPEN A TICKET"
         ),
         color=0x2B2D31,
     )
@@ -974,7 +979,7 @@ async def send_shop_panel(ctx):
 async def add_shop_item(ctx, *, raw_item: str):
     parts = [p.strip() for p in raw_item.split("|")]
     if len(parts) < 2 or not parts[0] or not parts[1]:
-        await ctx.send("FORMAT: `!addshop ITEM NAME | PRICE | DESCRIPTION`")
+        await ctx.send("⚠️ FORMAT: `!addshop ITEM NAME | PRICE | DESCRIPTION`")
         return
 
     name = parts[0].upper()
@@ -986,12 +991,12 @@ async def add_shop_item(ctx, *, raw_item: str):
             item["price"] = price
             item["description"] = description
             save_data()
-            await ctx.send(f"SHOP ITEM UPDATED: **{name}** — `{price}`")
+            await ctx.send(f"✅ SHOP ITEM UPDATED: **{name}** — 💰 `{price}`")
             return
 
     shop_items.append({"name": name, "price": price, "description": description})
     save_data()
-    await ctx.send(f"SHOP ITEM ADDED: **{name}** — `{price}`")
+    await ctx.send(f"✅ SHOP ITEM ADDED: **{name}** — 💰 `{price}`")
 
 
 @bot.command(name="delshop")
@@ -1001,11 +1006,11 @@ async def del_shop_item(ctx, *, item_name: str):
     before = len(shop_items)
     shop_items[:] = [i for i in shop_items if i["name"].upper() != target]
     if len(shop_items) == before:
-        await ctx.send(f"ITEM NOT FOUND: **{target}**")
+        await ctx.send(f"❌ ITEM NOT FOUND: **{target}**")
         return
 
     save_data()
-    await ctx.send(f"SHOP ITEM REMOVED: **{target}**")
+    await ctx.send(f"🗑️ SHOP ITEM REMOVED: **{target}**")
 
 
 @bot.command(name="clearshop")
@@ -1013,13 +1018,13 @@ async def del_shop_item(ctx, *, item_name: str):
 async def clear_shop_items(ctx):
     shop_items.clear()
     save_data()
-    await ctx.send("SHOP CLEARED.")
+    await ctx.send("🧹 SHOP CLEARED.")
 
 
 @bot.command(name="invites", aliases=["inviti"])
 async def check_invites(ctx, member: discord.Member = None):
     if ctx.channel.id != CANALE_CMD_ID:
-        await ctx.send(f"THIS COMMAND CAN ONLY BE USED IN <#{CANALE_CMD_ID}>.")
+        await ctx.send(f"⚠️ THIS COMMAND CAN ONLY BE USED IN <#{CANALE_CMD_ID}>.")
         return
 
     target = member or ctx.author
@@ -1032,7 +1037,7 @@ async def check_invites(ctx, member: discord.Member = None):
 async def purchased_cmd(ctx, amount: int = BOT_PER_RICHIESTA):
     owner_id = ticket_owners.get(ctx.channel.id)
     if owner_id is None:
-        await ctx.send("THIS COMMAND CAN ONLY BE USED INSIDE AN ACTIVE TICKET CHANNEL.")
+        await ctx.send("⚠️ THIS COMMAND CAN ONLY BE USED INSIDE AN ACTIVE TICKET CHANNEL.")
         return
 
     user_invites[owner_id] = 0
@@ -1043,7 +1048,7 @@ async def purchased_cmd(ctx, amount: int = BOT_PER_RICHIESTA):
     owner_member = ctx.guild.get_member(owner_id)
     owner_display = owner_member.mention if owner_member else f"<@{owner_id}>"
     await ctx.send(
-        f"VALID INVITES FOR {owner_display} RESET TO **0** AND PURCHASED BOTS UPDATED TO **{purchased_bots[owner_id]}**."
+        f"✅ VALID INVITES FOR {owner_display} RESET TO **0** AND PURCHASED BOTS UPDATED TO **{purchased_bots[owner_id]}**."
     )
 
 
@@ -1054,7 +1059,7 @@ async def add_invites(ctx, member: discord.Member, amount: int):
     user_invites[member.id] = new_count
     save_data()
     await sync_roles(ctx.guild, member.id, new_count)
-    await ctx.send(f"VALID INVITES DI {member.mention}: **{new_count}**")
+    await ctx.send(f"✅ VALID INVITES DI {member.mention}: **{new_count}**")
 
 
 @bot.command(name="setredeemed")
@@ -1062,7 +1067,7 @@ async def add_invites(ctx, member: discord.Member, amount: int):
 async def set_redeemed(ctx, member: discord.Member, amount: int):
     redeemed_bots[member.id] = max(0, amount)
     save_data()
-    await ctx.send(f"REDEEMED DI {member.mention}: **{redeemed_bots[member.id]}**")
+    await ctx.send(f"✅ REDEEMED DI {member.mention}: **{redeemed_bots[member.id]}**")
 
 
 @bot.command(name="setpurchased")
@@ -1070,7 +1075,7 @@ async def set_redeemed(ctx, member: discord.Member, amount: int):
 async def set_purchased(ctx, member: discord.Member, amount: int):
     purchased_bots[member.id] = max(0, amount)
     save_data()
-    await ctx.send(f"PURCHASED BOTS DI {member.mention}: **{purchased_bots[member.id]}**")
+    await ctx.send(f"✅ PURCHASED BOTS DI {member.mention}: **{purchased_bots[member.id]}**")
 
 
 if __name__ == "__main__":
