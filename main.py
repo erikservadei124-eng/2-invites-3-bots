@@ -24,7 +24,7 @@ CANALE_CMD_ID = 1580351910593175563               # ID del canale dove usare !in
 
 CATEGORIA_SUPPORT_ID = 1580583721193443399          # Categoria ticket SUPPORT
 CATEGORIA_REDEEM_ID = 1580583799404630147           # Categoria ticket REDEEM BOTS
-CATEGORIA_SHOP_ID = None                            # Categoria opzionale per ticket SHOP
+CATEGORIA_SHOP_ID = 1580590111320576001             # Categoria ticket SHOP
 
 RUOLO_STAFF_ID = 1580582007933763645                # ID staff taggato quando viene aperto un ticket
 INVITI_RICHIESTI = 2
